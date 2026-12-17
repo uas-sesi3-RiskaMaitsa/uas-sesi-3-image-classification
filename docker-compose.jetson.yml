@@ -1,0 +1,49 @@
+x-edge: &edge
+  build: ./edge-ai
+  image: uas/edge-ai:latest
+  restart: unless-stopped
+  env_file: .env
+  volumes:
+    - archive:/data
+  networks: [edgenet]
+  expose: ["5000"]
+  healthcheck:
+    test: ["CMD","python","-c","import urllib.request;urllib.request.urlopen('http://127.0.0.1:5000/health',timeout=3)"]
+    interval: 15s
+    timeout: 5s
+    retries: 3
+    start_period: 30s
+
+services:
+  edge-ai-1:
+    <<: *edge
+    container_name: edge-ai-1
+    environment:
+      - WORKER_ID=edge-ai-1
+  edge-ai-2:
+    <<: *edge
+    container_name: edge-ai-2
+    environment:
+      - WORKER_ID=edge-ai-2
+  lb:
+    image: nginx:alpine
+    container_name: edge-lb
+    restart: unless-stopped
+    depends_on:
+      edge-ai-1: { condition: service_healthy }
+      edge-ai-2: { condition: service_healthy }
+    ports:
+      - "8080:80"
+    volumes:
+      - ./lb/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [edgenet]
+    healthcheck:
+      test: ["CMD","wget","-qO-","http://127.0.0.1/lb-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  archive:
+networks:
+  edgenet:
